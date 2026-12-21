@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 210">
+<defs>
+<pattern id="stripes" width="38" height="38" patternUnits="userSpaceOnUse"><path fill="#e27647" d="M0 0h19v38H0z"/></pattern>
+<g id="bread" fill="#ffbc67" stroke="#804c31" stroke-width="1.5"><rect width="30" height="12" rx="6"/><path d="m9 0 3 5m4-5 3 5"/></g>
+<g id="tree"><path fill="#8bb59b" d="M3 98C-15 96-10 4 4 4s20 92-1 94Z"/><path d="M4 122V42m0 38 7-12M4 68l-6-12" stroke="#225349" stroke-width="2" fill="none"/></g></defs>
+<circle cx="182" cy="106" r="94" fill="#f7e7c8"/>
+<path d="M18 182H325" stroke="#1d5148" stroke-width="2"/>
+<use href="#tree" x="42" y="60"/><use href="#tree" x="297" y="60"/>
+<g stroke="#1e4a43" stroke-width="2" stroke-linejoin="round">
+<path fill="#ffe5b7" d="M74 182V50h174v132Z"/><path fill="#f7b675" d="M69 45h184v9H69z"/>
+<g fill="#255b51"><path d="M86 107h87v60H86zM187 182v-59a23 23 0 0146 0v59z"/></g>
+<g fill="#a6d4c8"><path d="M91 112h37v43H91zM132 112h36v43h-36zM193 151v-28a17 17 0 0134 0v28z"/></g>
+<path d="m97 133 15-15m-9 19 10-10m26 5 14-14" stroke="#ecf5e4"/>
+<path d="M83 164h93v6H83z" fill="#f3ad68"/>
+<path fill="#fff7dd" d="M75 65h172l10 26q-8 15-19 4-9 10-19 0-9 10-19 0-9 10-19 0-9 10-19 0-9 10-19 0-9 10-19 0-9 10-19 0-9 10-19 0-9 10-20-4z"/>
+<path d="M75 65h172l10 26H65z" fill="url(#stripes)"/>
+<circle fill="#ffcb86" cx="197" cy="160" r="2"/>
+<path fill="#df6743" d="M260 76Q232 48 232 33a28 28 0 0156 0q0 15-28 43Z"/><circle fill="#fff5dd" cx="260" cy="33" r="11"/>
+<path d="M251 182l6-32h21l6 32m-9-32-6 32" fill="#ffce97"/><path d="M259 159h10m-11 5h9"/>
+</g>
+<use href="#bread" x="94" y="143"/><use href="#bread" x="135" y="143"/>
+<path fill="#557d5e" d="M65 161q-23-22-1-15 9-32 12 2 18-12 4 13z"/><path fill="#d57048" d="M58 159h26l-4 23H62z"/>
+<path d="M71 27q9 0 10 7 3-7 10-7M50 38q6 0 9 6 2-6 9-6" fill="none" stroke="#1d5148" stroke-width="2"/>
+</svg>

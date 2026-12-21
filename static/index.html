@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Fieldnote · Business assessments</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <button class="brand" id="home">
+          <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#18554b" />
+            <path
+              d="M10 26V10H26M10 18H20"
+              fill="none"
+              stroke="white"
+              stroke-width="3.5"
+            />
+            <circle cx="24" cy="24" r="4" fill="#ffb377" /></svg
+          >Fieldnote
+        </button>
+        <button id="checklist">Checklist</button
+        ><button id="history">Saved <span id="count">0</span></button
+        ><button id="settings">Search setup</button>
+      </nav>
+    </header>
+    <main>
+      <div id="landing">
+        <section class="hero">
+          <div>
+            <div class="eyebrow">Local business audit</div>
+            <h1>Find the right pitch.</h1>
+            <p>
+              Check a business’s website, local visibility and social activity.
+              Turn your findings into one clear offer.
+            </p>
+          </div>
+          <img src="/static/bakery.svg" alt="" width="320" height="200" />
+        </section>
+        <form id="lookup" class="card">
+          <div class="row">
+            <label for="name">Business name</label
+            ><button type="button" id="mode">Guided mode</button>
+          </div>
+          <div class="search">
+            <input
+              name="name"
+              id="name"
+              required
+              maxlength="150"
+              placeholder="e.g. Juniper Bakehouse"
+              autocomplete="organization"
+            /><button class="primary" id="submit">Start audit →</button>
+          </div>
+          <details id="options">
+            <summary>
+              Location, category &amp; website <small>Optional</small>
+            </summary>
+            <div class="fields">
+              <label
+                >Area or city<input
+                  name="area"
+                  maxlength="140"
+                  placeholder="Kupandol"
+              /></label>
+              <label
+                >Business category<input
+                  name="category"
+                  maxlength="90"
+                  placeholder="Bakery"
+              /></label>
+              <label
+                >Website<input
+                  name="website"
+                  maxlength="2048"
+                  placeholder="example.com"
+              /></label>
+              <label
+                >Country code<input
+                  name="country"
+                  required
+                  pattern="[A-Za-z]{2}"
+                  maxlength="2"
+                  value="np"
+              /></label>
+            </div>
+            <label class="inline"
+              ><input type="checkbox" id="manual" /> Skip SerpApi for this
+              audit</label
+            >
+          </details>
+          <p id="hint"></p>
+        </form>
+        <div id="status" role="status"></div>
+        <section id="example">
+          <div>
+            <strong>See a sample assessment</strong>
+            <p>Explore a fictional bakery in Kupandol, Lalitpur.</p>
+          </div>
+          <button id="demo">View example →</button>
+        </section>
+        <div id="recent"></div>
+      </div>
+      <div id="report" hidden></div>
+    </main>
+    <dialog id="modal">
+      <div class="row">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" aria-label="Close dialog">✕</button>
+      </div>
+      <div id="dialogBody"></div>
+    </dialog>
+  </body>
+</html>
