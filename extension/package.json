@@ -1,0 +1,44 @@
+{
+  "name": "fieldnote-extension",
+  "displayName": "Fieldnote Audit Collector",
+  "version": "0.3.0",
+  "description": "Collect Google Maps, GBP, socials, rankings and website screenshots for Fieldnote audits.",
+  "author": "Fieldnote",
+  "scripts": {
+    "dev": "plasmo dev",
+    "build": "plasmo build",
+    "package": "plasmo package"
+  },
+  "dependencies": {
+    "@plasmohq/messaging": "^0.6.2",
+    "@plasmohq/storage": "^1.13.0",
+    "plasmo": "^0.90.3",
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.0.258",
+    "@types/node": "20.11.5",
+    "@types/react": "18.2.48",
+    "@types/react-dom": "18.2.18",
+    "typescript": "5.3.3"
+  },
+  "overrides": {
+    "@mischnic/json-sourcemap": "0.1.0"
+  },
+  "manifest": {
+    "permissions": [
+      "tabs",
+      "scripting",
+      "storage",
+      "activeTab",
+      "sidePanel"
+    ],
+    "optional_permissions": [
+      "debugger"
+    ],
+    "host_permissions": [
+      "<all_urls>"
+    ]
+  }
+}

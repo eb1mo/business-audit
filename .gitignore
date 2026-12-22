@@ -1,12 +1,46 @@
+# Python
 .venv/
-.env*
+venv/
 __pycache__/
 *.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
 .ruff_cache/
 .coverage
-*.log
-reports/
+.coverage.*
+htmlcov/
+dist/
 
+# Secrets and local env
+.env
+.env.*
+!.env.example
+
+# Runtime data: audits, screenshots, OSM index, pairing token
 data/
 *.osm.pbf
-*.sqlite*
+*.sqlite
+*.sqlite3
+*.db
+
+# Generated reports and logs
+reports/
+*.log
+
+# Browser extension
+node_modules/
+extension/node_modules/
+extension/build/
+extension/.plasmo/
+extension/*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+*~

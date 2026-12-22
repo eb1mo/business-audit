@@ -4,7 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Fieldnote · Business assessments</title>
+    <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/static/style.css" />
+    <script defer src="/static/vendor/leaflet/leaflet.js"></script>
     <script defer src="/static/app.js"></script>
   </head>
   <body>
@@ -22,28 +24,32 @@
             <circle cx="24" cy="24" r="4" fill="#ffb377" /></svg
           >Fieldnote
         </button>
-        <button id="checklist">Checklist</button
-        ><button id="history">Saved <span id="count">0</span></button
-        ><button id="settings">Search setup</button>
+        <span id="extBadge" class="badge muted">Extension · checking</span>
+        <button id="checklistNav">Checklist</button>
+        <button id="history">Saved <span id="count">0</span></button>
+        <button id="settings">Setup</button>
       </nav>
     </header>
     <main>
       <div id="landing">
         <section class="hero">
           <div>
-            <div class="eyebrow">Local business audit</div>
+            <div class="eyebrow">Local business audit · v3</div>
             <h1>Audit a business.</h1>
             <p>
-              Find listing gaps, check the website and trace how customers
-              can get in touch. See the evidence for each finding.
+              Pair the browser extension to collect Maps, socials and screenshots
+              from your signed-in session. The website autofills a live checklist
+              and builds the report.
             </p>
           </div>
           <img src="/static/bakery.svg" alt="" width="320" height="200" />
         </section>
         <form id="lookup" class="card">
           <div class="row">
-            <label for="name">Business name or website</label
-            ><button type="button" id="mode">Automatic</button>
+            <label for="name">Business name</label>
+            <button type="button" id="autofillBtn" class="outline">
+              Autofill from browser
+            </button>
           </div>
           <div class="search">
             <input
@@ -51,41 +57,96 @@
               id="name"
               required
               maxlength="150"
-              placeholder="UG Cakes or example.com"
+              placeholder="UG Cakes"
               autocomplete="organization"
             /><button class="primary" id="submit">Run audit →</button>
           </div>
-          <details id="options">
+          <details id="options" open>
             <summary>
-              Location, category &amp; website <small>Optional</small>
+              Location, category &amp; website <small>Recommended</small>
             </summary>
             <div class="fields">
               <label
                 >Area or city<input
                   name="area"
+                  id="area"
                   maxlength="140"
                   placeholder="Kupandol"
               /></label>
               <label
                 >Business category<input
                   name="category"
+                  id="category"
                   maxlength="90"
                   placeholder="Bakery"
               /></label>
               <label
                 >Website<input
                   name="website"
+                  id="website"
                   maxlength="2048"
-                  placeholder="example.com"
+                  placeholder="example.com (optional)"
               /></label>
               <label
                 >Country code<input
                   name="country"
+                  id="country"
                   required
                   pattern="[A-Za-z]{2}"
                   maxlength="2"
                   value="np"
               /></label>
+            </div>
+          </details>
+          <details id="socials">
+            <summary>
+              Social links <small>Optional — extension can discover</small>
+            </summary>
+            <div class="fields">
+              <label
+                >Instagram<input
+                  name="instagram"
+                  id="instagram"
+                  maxlength="300"
+                  placeholder="@handle or URL"
+              /></label>
+              <label
+                >Facebook<input
+                  name="facebook"
+                  id="facebook"
+                  maxlength="300"
+                  placeholder="Page URL or name"
+              /></label>
+              <label
+                >TikTok<input
+                  name="tiktok"
+                  id="tiktok"
+                  maxlength="300"
+                  placeholder="@handle or URL"
+              /></label>
+            </div>
+          </details>
+          <details id="grid">
+            <summary>
+              Rank map settings <small>Geo-grid</small>
+            </summary>
+            <div class="fields">
+              <label
+                >Grid size
+                <select name="grid_size" id="grid_size">
+                  <option value="3">3×3 · fast</option>
+                  <option value="5" selected>5×5 · default</option>
+                  <option value="7">7×7 · deep</option>
+                </select>
+              </label>
+              <label
+                >Radius (km)
+                <select name="grid_radius_km" id="grid_radius_km">
+                  <option value="2">2 km</option>
+                  <option value="5" selected>5 km</option>
+                  <option value="10">10 km</option>
+                </select>
+              </label>
             </div>
           </details>
           <p id="hint"></p>
@@ -98,7 +159,39 @@
           </div>
           <button id="demo">View example →</button>
         </section>
-        <div id="recent"></div>
+      </div>
+      <div id="progress" hidden>
+        <section class="card">
+          <div class="eyebrow">Live audit</div>
+          <h2 id="progressTitle">Running…</h2>
+          <p id="progressMsg">Starting</p>
+          <ol id="steps" class="steps"></ol>
+          <div id="promptBox" class="prompt" hidden></div>
+        </section>
+        <section class="card" id="liveChecklistCard">
+          <div class="eyebrow">Checklist</div>
+          <div id="liveChecklistSummary" class="checklist-summary"></div>
+          <div id="liveChecklist" class="checklist"></div>
+        </section>
+      </div>
+      <div id="checklistView" hidden>
+        <section class="card">
+          <div class="row">
+            <div>
+              <div class="eyebrow">Audit checklist</div>
+              <h2>Interactive checklist</h2>
+              <p>Open a saved job or run an audit to autofill from the extension.</p>
+            </div>
+            <button id="checklistBack">← Back</button>
+          </div>
+          <div id="standaloneChecklistSummary" class="checklist-summary"></div>
+          <div class="filters" id="checklistFilters">
+            <button type="button" data-filter="all" class="active">All</button>
+            <button type="button" data-filter="gaps">Gaps &amp; warnings</button>
+            <button type="button" data-filter="manual">Manual checks</button>
+          </div>
+          <div id="standaloneChecklist" class="checklist"></div>
+        </section>
       </div>
       <div id="report" hidden></div>
     </main>

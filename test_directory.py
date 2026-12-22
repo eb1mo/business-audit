@@ -7,8 +7,21 @@ from pathlib import Path
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import patch
 
-from audit import Prospect, build
 from directory import lookup, status
+from engine.discovery import DirectoryQuery, lookup_directory
+
+
+def Q(**kwargs):
+    base = {
+        "name": "",
+        "area": "",
+        "category": "",
+        "website": "",
+        "country": "np",
+        "choice": "",
+    }
+    base.update(kwargs)
+    return DirectoryQuery(base)
 
 
 @skipUnless(
@@ -43,47 +56,23 @@ class DirectoryTests(IsolatedAsyncioTestCase):
         with closing(sqlite3.connect(db)) as conn:
             populate(conn, f, "np")
 
-    async def test_local_no_credit(self):
-        p = Prospect(name="पाटन बेकरी", local=True)
-        with (
-            patch("audit.Search", side_effect=AssertionError),
-            patch("audit.inspect_site", side_effect=AssertionError),
-        ):
-            d = await build(p, "unused")
-        self.assertEqual(d["query"], "bakery in Kupandol")
-        self.assertEqual(d["address"], "River Road")
-        self.assertEqual(d["coverage"], {"total": 2, "sites": 1, "category": "bakery"})
-        self.assertFalse(d["directory_fields"]["Website"])
-        self.assertTrue(d["directory_fields"]["Phone"])
-        self.assertEqual(d["social"], ["https://instagram.com/patanbread"])
-        self.assertEqual(d["peers"], [{"name": "Cake", "url": "https://cakes.example"}])
-        self.assertFalse(any(d["ranks"].values()))
-        self.assertNotIn("latitude", str(d))
+    async def test_lookup_directory_match(self):
+        item = await lookup_directory({"name": "पाटन बेकरी", "country": "np"})
+        self.assertEqual(item["address"], "River Road")
+        self.assertEqual(item["social"], ["https://instagram.com/patanbread"])
+        self.assertTrue(item["peers"])
 
     async def test_choices(self):
         self.assertEqual(status()["count"], "3")
-        self.assertEqual(len(lookup(Prospect(name="Cake"))["choices"]), 2)
-        self.assertIn("choices", lookup(Prospect(name="Bread")))
-        self.assertIn("choices", lookup(Prospect(name="Patan Bread", area="Elsewhere")))
-        item = lookup(Prospect(name="Cake", choice="way/5"))
+        self.assertEqual(len(lookup(Q(name="Cake"))["choices"]), 2)
+        self.assertIn("choices", lookup(Q(name="Bread")))
+        self.assertIn("choices", lookup(Q(name="Patan Bread", area="Elsewhere")))
+        item = lookup(Q(name="Cake", choice="way/5"))
         self.assertEqual(item["area"], "Kupandol")
         self.assertFalse(item["website"])
-        with patch("audit.inspect_site", return_value={}) as visit:
-            report = await build(
-                Prospect(name="Cake", local=True, choice="node/3"), None
-            )
-        visit.assert_called_once_with("https://cakes.example")
-        self.assertEqual(report["osm"], "https://www.openstreetmap.org/node/3")
 
     async def test_no_match_and_no_db(self):
-        with patch("audit.Search", side_effect=AssertionError):
-            for p in [
-                Prospect(name="No match", local=True),
-                Prospect(name="Cake", local=True, country="us"),
-            ]:
-                self.assertTrue((await build(p, "unused"))["warnings"])
-            with patch.dict(
-                os.environ, {"FIELDNOTE_DIRECTORY": "/missing-directory/file"}
-            ):
-                self.assertEqual(status(), {})
-                self.assertTrue((await build(p, "unused"))["warnings"])
+        self.assertIn("issue", lookup(Q(name="No match")))
+        self.assertIn("issue", lookup(Q(name="Cake", country="us")))
+        with patch.dict(os.environ, {"FIELDNOTE_DIRECTORY": "/missing-directory/file"}):
+            self.assertEqual(status(), {})

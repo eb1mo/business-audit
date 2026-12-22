@@ -1,8 +1,11 @@
+# VCS and local tooling
 .git
 .gitignore
+.dockerignore
 .venv
 venv
 __pycache__
+**/__pycache__
 *.py[cod]
 *.egg-info
 .pytest_cache
@@ -12,15 +15,37 @@ __pycache__
 htmlcov
 dist
 build
-node_modules
-Dockerfile*
-docker-compose*.yml
-README.md
-test_*.py
+**/build
+
+# Secrets
 .env
 .env.*
 !.env.example
+
+# Runtime data is bind-mounted; never bake it into the image
 data
+**/data
 *.osm.pbf
-*.sqlite*
+*.sqlite
+*.sqlite3
+*.db
 reports
+*.log
+
+# Extension sources and install artifacts are not part of the website image
+extension
+node_modules
+**/node_modules
+
+# Tests and docs not copied by the Dockerfile
+test_*.py
+README.md
+OPEN_DATA.md
+
+# Editor / OS
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+desktop.ini
+agent-transcripts
