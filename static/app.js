@@ -35,7 +35,7 @@ const modal = (title, body) => {
 };
 $("close").onclick = () => $("modal").close();
 let directory,
-  provider = "guided";
+  provider = "local";
 const attribution = () =>
   link(
     "https://www.openstreetmap.org/copyright",
@@ -45,16 +45,18 @@ function mode() {
   const local = provider === "local",
     auto = provider === "serp";
   $("mode").textContent = local
-    ? "Local directory"
+    ? "Automatic"
     : auto
       ? "SerpApi"
       : "Guided mode";
   $("submit").textContent = local || auto ? "Run audit →" : "Start audit →";
-  $("hint").innerHTML = local
-    ? `${Number(directory.count).toLocaleString()} places · ${esc(directory.country.toUpperCase())} · Built ${esc(directory.built)} · ${attribution()}<br>Search locally without credits. A listed website will be visited for the homepage check.`
+  $("hint").innerHTML = local && !directory
+    ? "Paste a website to run a free scan. Install a directory under Search setup to find businesses by name."
+    : local
+    ? `${Number(directory.count).toLocaleString()} places · ${esc(directory.country.toUpperCase())} · Built ${esc(directory.built)} · ${attribution()}<br>Free name lookup. We scan up to four public pages when a website is listed. Paste a domain to skip lookup.`
     : auto
       ? "Uses SerpApi credits. Add an area for businesses with multiple branches."
-      : "Add a website for a homepage check or open Search setup for discovery options.";
+      : "Add a website for a scan or open Search setup for discovery options.";
 }
 fetch("/config")
   .then((r) => r.json())
@@ -71,8 +73,8 @@ fetch("/config")
 $("mode").onclick = $("settings").onclick = () => {
   modal(
     "Search setup",
-    `<h3>Free modes</h3><p>${directory ? "Search the installed directory by name or use guided checks." : "To enable local discovery, run python build_directory.py --nepal on the server and refresh."}</p>
-  <div class="actions">${directory ? '<button class="primary" id="local">Use local directory</button>' : ""}<button id="disable">Use guided mode</button></div>
+    `<h3>Free modes</h3><p>${directory ? "Search the installed directory by name or use guided checks." : "Use a website directly. For name lookup in Docker, run <code>docker compose run --rm --build directory</code> and refresh."}</p>
+  <div class="actions"><button class="primary" id="local">Use automatic checks</button><button id="disable">Use guided mode</button></div>
   <details><summary>Optional SerpApi search</summary>
   <p>A typical audit uses 5–7 searches. Check your ${link("https://serpapi.com/pricing", "quota")}.</p>
   <h3>${connected ? "A server key is configured." : key ? "A tab key is active." : "Enable search"}</h3>
@@ -80,8 +82,7 @@ $("mode").onclick = $("settings").onclick = () => {
   <p>Sent to this app’s server and SerpApi during audits. Reload to clear a tab key. Use only on a trusted instance.</p>
   <div class="actions"><button class="primary" id="enable">Enable SerpApi</button></div></details>`,
   );
-  if (directory)
-    $("local").onclick = () => {
+  $("local").onclick = () => {
       key = "";
       $("key").value = "";
       provider = "local";
@@ -195,7 +196,7 @@ $("lookup").onsubmit = (e) => {
   e.preventDefault();
   const p = Object.fromEntries(new FormData(e.target));
   p.country = p.country.toLowerCase();
-  p.local = provider === "local";
+  p.local = provider === "local" && (!!directory || !p.website);
   p.manual = provider !== "serp";
   run(p);
 };
@@ -204,7 +205,7 @@ async function run(p) {
   const ctrl = new AbortController();
   request = ctrl;
   $("submit").disabled = true;
-  $("status").textContent = "Checking available sources…";
+  $("status").textContent = "Checking listings and public pages… This can take up to a minute.";
   try {
     const response = await fetch("/audit", {
       method: "POST",
@@ -243,6 +244,11 @@ async function run(p) {
             (b.onclick = () =>
               run({ ...p, choice: data.choices[b.dataset.choice].choice })),
         );
+      $("skip").onclick = () => run({ ...p, local: false, manual: true });
+    } else if (p.local && !data.osm && !data.site) {
+      $("options").open = true;
+      $("status").innerHTML = `<p class="warn">${esc(data.warnings.join(" "))}</p><button id="skip">Continue with the checklist</button>`;
+      $("lookup").elements.website.focus();
       $("skip").onclick = () => run({ ...p, local: false, manual: true });
     } else show({ ...data, input: p });
   } catch (err) {
@@ -394,7 +400,7 @@ function pitch(d) {
   const n = d.notes,
     r = reviewDates(n, d.timestamp) || d.reviews,
     weak = Object.entries(d.web.checks || {})
-      .filter(([, v]) => v === false)
+      .filter(([k, v]) => v === false && !["Canonical link", "Social preview image"].includes(k))
       .map(([k]) => k);
   const maps = Number(n.maps || d.ranks.Maps?.value);
   const local = [];
@@ -423,6 +429,11 @@ function pitch(d) {
       "Confirm the website",
       "Verify that this domain belongs to the business before using the findings.",
     ];
+  const broken = d.web.pages?.find(p => ["HTTP 404", "HTTP 410"].includes(p.error));
+  if (!n.design && broken)
+    return ["Repair a customer link", `The ${broken.label.toLowerCase()} link returned ${broken.error}. Check ${broken.url} and update the link if it’s broken.`];
+  if (!n.design && d.phone_match === false)
+    return ["Verify the contact number", "The listing phone differs from the numbers on the website. Check the branch and confirm where customers should call."];
   if (n.design === "Needs work" || (n.design !== "Good" && weak.length >= 2))
     return [
       "Website optimization",
@@ -436,6 +447,8 @@ function pitch(d) {
       "Verify the website",
       "Check Google and social bios. Confirm the site status below or add the URL and rerun.",
     ];
+  if (!n.design && d.web.checks?.["Contact or order action"] === false && d.web.signals?.["Phone or email"] === false)
+    return ["Check the enquiry path", "No clear action appeared on the starting page and no phone or email link was detected across the scanned pages."];
   if (local.length)
     return [
       "Google Business Profile optimization",
@@ -484,6 +497,36 @@ function field(id, label, type = "text") {
 function links(urls) {
   return urls.map((url) => `<p>${link(url)}</p>`).join("");
 }
+function findings(d) {
+  const w = d.web;
+  if (!w.pages && !w.error && !d.osm) return "";
+  const checks = { ...w.checks, ...w.signals };
+  const gaps = Object.entries(checks).filter(([, v]) => v === false);
+  const scanned = w.pages?.filter(p => !p.error) || [];
+  const absent = Object.entries(d.directory_fields || {}).filter(([, v]) => !v).map(([k]) => k);
+  const summary = [
+    [scanned.length, "Pages read"],
+    [Object.values(checks).filter(v => v === true).length, "Signals found"],
+    [gaps.length, "Signals absent"],
+  ];
+  return `<section class="card findings">
+    <div class="eyebrow">Automatic findings</div>
+    ${scanned.length ? `<div class="metrics">${summary.map(([count, label]) =>
+      `<div><strong>${count}</strong>${label}</div>`).join("")}</div>
+      ${gaps.length ? `<h3>Missing from the HTML</h3><p>${gaps.map(([k]) => esc(k)).join(" · ")}</p>` : ""}
+      ${w.pages.map(p => `<div class="row line">${link(p.url, p.label)}<strong class="${p.error ? "warn" : ""}">${esc(p.error || (p.sparse ? "Limited text" : "Read"))}</strong></div>`).join("")}
+      <small>Checks use public HTML. Scripts and forms weren’t run. Unknown means coverage was limited.</small>`
+      : `<h3>${d.site ? "Website unavailable" : "No website in this listing"}</h3><p>Use Edit &amp; rerun to add a website. A missing listing field doesn’t establish that the business has no site.</p>`}
+    ${d.phone_match != null ? line("Listing and website phone numbers", d.phone_match ? "Match found" : "Different numbers · verify branch") : ""}
+    ${d.osm ? `<h3>OpenStreetMap coverage</h3><p>${absent.length ? "Unlisted fields · " + esc(absent.join(", ")) : "All checked listing fields are present."}</p>` : ""}
+    ${d.coverage ? `<p>${d.coverage.sites} of ${d.coverage.total} other “${esc(d.coverage.category)}” listings within about 3 km include a website.</p>` : ""}
+  </section>`;
+}
+function signalRows(values, sources = {}) {
+  return Object.entries(values || {}).map(([label, value]) =>
+    `<div class="line row"><span>${esc(label)}</span><strong class="${value === false ? "warn" : ""}">${value == null ? "Unknown" : value ? link(sources[label], "Detected") || "Detected" : "Not detected"}</strong></div>`
+  ).join("");
+}
 function show(d) {
   current = d;
   d.notes ??= {};
@@ -498,6 +541,7 @@ function show(d) {
   <h1>${esc(d.name)}</h1><p>${esc([d.category, d.address || d.area, d.status].filter(Boolean).join(" · "))}</p>
   <div class="actions">${sample ? "" : '<button id="edit">Edit &amp; rerun</button>'}<button id="save" class="primary">Save audit</button><button id="download">Download report ↓</button><button id="print">Print / PDF</button></div>
   ${d.warnings.map((x) => `<p class="warn">${esc(x)}</p>`).join("")}
+  ${findings(d)}
   ${
     d.osm
       ? `<section class="card"><div class="eyebrow">Directory entry</div><h3>${link(d.osm, "Check the original listing")}</h3>
@@ -512,12 +556,8 @@ function show(d) {
   <h3>${sample ? esc(d.site) : link(d.site) || "Website unverified"}</h3><p>${esc(d.source)} ${esc(w.title)}</p>
   ${
     w.checks
-      ? Object.entries(w.checks)
-          .map(([k, v]) =>
-            line(k, v === null ? "Unknown" : v ? "Detected" : "Check manually"),
-          )
-          .join("") +
-        "<p>Homepage HTML only. Verify design, speed and actions on a phone.</p>"
+      ? "<h3>Starting page</h3>" + signalRows(w.checks) +
+        (w.signals ? "<h3>Across scanned pages</h3>" + signalRows(w.signals, w.sources) : "")
       : ""
   }
   ${w.missing ? `<p>${w.missing} of ${w.images} images lack an alt attribute.</p>` : ""}
@@ -525,12 +565,14 @@ function show(d) {
   <h3>Peer inspiration</h3>${d.osm ? "<p>Same category, with listed websites. Nearby results appear first when location data is available.</p>" : ""}
   ${d.peers.map((x) => `<p>${link(x.url, x.name)}</p>`).join("")}
   ${sample ? "" : link(google((d.category || d.name) + " " + d.area + " official websites"), "Find similar businesses")}
-  <h3>Your website check</h3><label>Verify the site, appearance and enquiry path<select data-note="design"><option value="">Unchecked</option>${["Good", "Needs work", "No website confirmed", "Wrong business"].map((v) => `<option ${n.design === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+  <details><summary>Add a website observation</summary><label>Verify the site, appearance and enquiry path<select data-note="design"><option value="">Unchecked</option>${["Good", "Needs work", "No website confirmed", "Wrong business"].map((v) => `<option ${n.design === v ? "selected" : ""}>${v}</option>`).join("")}</select></label></details>
   </section>
-  <section class="card"><div class="eyebrow">02 / Discovery</div><h2>Local visibility</h2>
+  <section class="card"><div class="eyebrow">02 / Discovery</div><h2>Google visibility</h2>
+  ${!sample && !d.matched && !r.sample && !Object.values(d.ranks).some(Boolean) ? "<p>Google rankings and review timing require SerpApi in Search setup or your own observations.</p>" : ""}
+  <details ${sample || d.matched || r.sample || Object.values(d.ranks).some(Boolean) || n.maps || n.dates || n.organic || n.pack || n.profile ? "open" : ""}><summary>Rankings, reviews and observations</summary>
   <p>${d.query ? `“${esc(d.query)}” · ${esc(d.country.toUpperCase())} · English` : "Add a category and area using Edit & rerun to build the search."}</p>
   <div class="metrics" id="metrics"></div>
-  <p>${d.osm ? "No Google search was run. Enter your observed positions below." : "One search snapshot."} Results vary by location and time. Unseen means no verified match in the results checked.</p>
+  <p>${Object.values(d.ranks).some(Boolean) ? "One search snapshot." : "No verified search results."} Results vary by location and time. Unseen means no verified match in the results checked.</p>
   ${!sample && d.query ? link(google(d.query), "Google Search") + " · " + link(maps(d.query), "Maps search") : ""}
   <details><summary>Record your own positions</summary><div class="fields">${field("maps", "Maps", "number") + field("pack", "Local pack", "number") + field("organic", "Organic", "number") + field("address", "Verified street address")}</div></details>
   ${
@@ -543,26 +585,31 @@ function show(d) {
   <button id="calculate" class="outline">Find position</button><span role="status" id="listStatus"></span></details>`
   }
   <h3>Google Business Profile</h3>
-  ${d.osm ? "<p>Check Google separately. Local directory details appear above.</p>" : line("Listing phone", d.phone) + line("Hours returned", d.hours ? "Yes" : "Verify") + line("Photo returned", d.photo ? "Yes" : "Verify") + line("Rating", d.rating) + line("Total reviews", d.total)}
+  ${!d.matched ? "" : line("Listing phone", d.phone) + line("Hours returned", d.hours ? "Yes" : "Verify") + line("Photo returned", d.photo ? "Yes" : "Verify") + line("Rating", d.rating) + line("Total reviews", d.total)}
   ${r.sample ? line("Newest dated review", `${r.latest || ""} · ${r.days} days before audit`) + line("Longest observed gap", r.gap != null ? r.gap + " days" : "Insufficient dates") + line("Dated reviews", r.dated + " of " + r.sample) + line("Replies seen", r.replies + " of " + r.sample) : "<p>Review timing unknown. Sort the listing by newest and check for gaps.</p>"}
   ${!sample && !r.sample ? field("dates", "Latest review dates, separated by commas (YYYY-MM-DD)") + '<p id="cadence"></p>' : ""}
-  ${field("profile", "Confirmed listing or review problem")}
+  ${field("profile", "Confirmed listing or review problem")}</details>
   </section>
   <section class="card"><div class="eyebrow">03 / Engagement</div><h2>Social &amp; contacts</h2>
   ${links(d.social)}${sample ? "" : ["Instagram", "Facebook", "TikTok"].map((x) => link(google(d.brand + " site:" + x + ".com"), x)).join(" · ")}
   <p>Verify each account and compare recent posts of the same format. Use published business contacts only.</p>
   ${(w.contacts || []).map((x) => line("Website contact", x)).join("")}
-  <div class="fields">${field("contact", "Business contact and source") + field("post", "Latest post URL") + field("date", "Post date", "date") + field("likes", "Reactions", "number") + field("comments", "Comments", "number") + field("usual", "Typical reactions + comments", "number")}</div>
-  <strong id="reactions"></strong><label>Notes, sources and pitch ideas<textarea rows="4" data-note="notes">${esc(n.notes)}</textarea></label></section>`;
+  <details><summary>Add social observations</summary><div class="fields">${field("contact", "Business contact and source") + field("post", "Latest post URL") + field("date", "Post date", "date") + field("likes", "Reactions", "number") + field("comments", "Comments", "number") + field("usual", "Typical reactions + comments", "number")}</div>
+  <strong id="reactions"></strong></details><label>Notes, sources and pitch ideas<textarea rows="4" data-note="notes">${esc(n.notes)}</textarea></label></section>`;
   $("back").onclick = $("home").onclick;
   if (!sample)
     $("edit").onclick = () => {
       home();
       for (const k of ["name", "website", "category", "area", "country"])
         $("lookup").elements[k].value = d.input[k] || d[k] || "";
-      $("lookup").elements.website.value = d.site || "";
+      if (d.mode === "Website scan" && !d.input.website) {
+        $("name").value = d.name;
+        $("lookup").elements.website.value = d.site;
+      } else {
+        $("lookup").elements.website.value = d.input.website || "";
+      }
       provider =
-        d.input.local && directory
+        d.mode === "Website scan" || d.input.local
           ? "local"
           : !d.input.manual && (key || connected)
             ? "serp"

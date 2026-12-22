@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 import directory
 from audit import Prospect, build
-from website import PLATFORMS, clean_url, domain_in
+from website import PLATFORMS, clean_url, domain_in, host
 
 ROOT = Path(__file__).parent
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -55,14 +55,22 @@ def config():
 
 @app.post("/audit")
 async def audit(p: Prospect, x_search_key: str = Header("", max_length=200)):
+    # A domain in the primary search box always takes the free direct path.
+    direct = not p.website and ("://" in p.name or ("." in p.name and " " not in p.name))
+    if direct:
+        p.website = p.name
+        p.manual = True
+        p.local = False
     if p.website:
         p.website = clean_url(
             p.website if "://" in p.website else "https://" + p.website
         )
         if not p.website or domain_in(p.website, PLATFORMS):
             raise HTTPException(
-                422, "Enter a dedicated website domain, or leave it blank."
+                422, "Enter a public business website or a business name."
             )
+        if direct:
+            p.name = host(p.website)
     if slots.locked():
         raise HTTPException(429, "Other checks are running. Try again shortly.")
     async with slots:

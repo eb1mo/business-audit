@@ -72,7 +72,7 @@ def peers(db, entry, category, website):
     candidates = db.execute(
         """
         SELECT title, website, latitude, longitude FROM places
-        WHERE category=? AND website!='' AND id!=? AND title!=?
+        WHERE category=? AND id!=? AND title!=?
     """,
         (category, entry["id"], entry["title"]),
     )
@@ -84,15 +84,22 @@ def peers(db, entry, category, website):
         dx = (row["longitude"] - entry["longitude"]) * cos(radians(entry["latitude"]))
         return dx * dx + dy * dy
 
+    rows = sorted(candidates, key=distance)
+    nearby = [r for r in rows if distance(r) <= (3 / 111) ** 2]
+    coverage = {
+        "total": len(nearby),
+        "sites": sum(bool(r["website"]) for r in nearby),
+        "category": category,
+    } if nearby else None
     result = []
-    for row in sorted(candidates, key=distance):
+    for row in rows:
         domain = host(row["website"])
         if domain and domain not in exclude:
             result.append({"name": row["title"], "url": row["website"]})
             exclude.add(domain)
         if len(result) == 3:
             break
-    return result
+    return result, coverage
 
 
 def lookup(p):
@@ -100,12 +107,12 @@ def lookup(p):
         info = metadata(db)
         if p.country != info["country"]:
             return {
-                "issue": f"The installed directory covers {info['country'].upper()} only. Continue with guided checks."
+                "issue": f"The installed directory covers {info['country'].upper()} only."
             }
         rows = matches(db, p.name, p.area)
         if not rows:
             return {
-                "issue": "No directory match. Try a shorter name or check the business manually. Coverage is incomplete."
+                "issue": "No directory match. Try a shorter name or enter the business website."
             }
         match = next((r for r in rows[:20] if r["id"] == p.choice), None)
         if (
@@ -142,7 +149,7 @@ def lookup(p):
         item["social"] = json.loads(item["social"])
         item["source_url"] = "https://www.openstreetmap.org/" + item["id"]
         item["info"] = info
-        item["peers"] = peers(
+        item["peers"], item["coverage"] = peers(
             db, match, (p.category or item["category"]).casefold(), p.website
         )
         for field in ["latitude", "longitude", "locality", "nearby", "quality"]:

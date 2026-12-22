@@ -13,6 +13,8 @@ COPY directory.py website.py ./
 
 # Only the one-off importer needs pyosmium and write access to the data folder.
 FROM base AS importer
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements-directory.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install -r requirements-directory.txt

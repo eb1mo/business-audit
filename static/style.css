@@ -316,6 +316,28 @@ a:hover {
   display: block;
   font-size: 22px;
 }
+.findings {
+  border-top: 4px solid var(--teal);
+}
+.findings .metrics div {
+  background: var(--mint);
+  font-size: 14px;
+}
+.findings .metrics strong {
+  font: 36px/1.2 Georgia, serif;
+  color: var(--teal);
+}
+.findings small,
+#report details {
+  display: block;
+  margin-top: 14px;
+}
+#report details > summary {
+  padding: 8px 0;
+}
+#status:has(button) {
+  padding: 12px 0;
+}
 .line {
   padding: 10px 0;
   border-bottom: 1px solid var(--line);

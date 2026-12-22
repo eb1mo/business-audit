@@ -178,19 +178,36 @@ async def empty():
     return {}
 
 
+def phone_check(listed, web):
+    def digits(value):
+        return re.sub(r"\D", "", value or "")
+
+    numbers = [digits(c) for c in web.get("contacts", []) if "@" not in c]
+    phones = [digits(p) for p in re.split(r"[,;]", listed or "")]
+    # Allow a country prefix on either side. A different number needs review.
+    comparisons = [
+        a.endswith(b) or b.endswith(a)
+        for a in phones for b in numbers
+        if min(len(a), len(b)) >= 7
+    ]
+    return any(comparisons) if comparisons else None
+
+
 async def build(p, key):
-    if p.local:
+    if p.local or (not p.manual and not key and not p.website):
         # Never fall back to a metered provider, even when a server key exists.
         try:
             item = await asyncio.to_thread(directory.lookup, p)
         except sqlite3.Error:
             item = {
-                "issue": "Directory unavailable. Build the index or use guided checks."
+                "issue": "Directory unavailable. Enter a website to scan it directly."
             }
         if "choices" in item:
             return item
         if "issue" in item:
-            return await assess(p, None, [item["issue"]])
+            report = await assess(p, None, [item["issue"]])
+            report["mode"] = "Website scan" if p.website else "Directory search"
+            return report
         enriched = p.model_copy(
             update={
                 "name": item["title"],
@@ -204,12 +221,21 @@ async def build(p, key):
             {
                 "mode": "Local directory",
                 "directory": item["info"],
+                "directory_fields": {
+                    label: bool(item[field])
+                    for label, field in (
+                        ("Address", "address"), ("Phone", "phone"), ("Hours", "hours"),
+                        ("Website", "website"), ("Social profiles", "social")
+                    )
+                },
                 "osm": item["source_url"],
                 "address": item["address"],
                 "nearby": item["nearby_label"],
                 "phone": item["phone"],
+                "phone_match": phone_check(item["phone"], report["web"]),
                 "opening_hours": item["hours"],
                 "peers": item["peers"],
+                "coverage": item["coverage"],
                 "social": list(dict.fromkeys(report["social"] + item["social"])),
                 "listing": "https://www.google.com/maps/search/?api=1&query="
                 + quote(report["brand"]),
@@ -367,7 +393,7 @@ async def assess(p, search, warnings):
     if place.get("place_id"):
         maps_link += "&query_place_id=" + quote(str(place["place_id"]))
     return {
-        "mode": "Automatic" if search else "Guided",
+        "mode": "SerpApi" if search else "Website scan" if site else "Guided",
         "timestamp": stamp.isoformat(),
         "name": name,
         "category": category,
@@ -381,6 +407,7 @@ async def assess(p, search, warnings):
         "listing": maps_link,
         "matched": bool(place),
         "phone": place.get("phone"),
+        "phone_match": phone_check(place.get("phone"), web),
         "hours": bool(place.get("hours") or place.get("operating_hours")),
         "photo": bool(place.get("thumbnail") or place.get("images")),
         "rating": place.get("rating"),
