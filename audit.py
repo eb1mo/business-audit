@@ -3,6 +3,7 @@
 import asyncio
 import itertools
 import re
+import sqlite3
 import ssl
 from datetime import UTC, date, datetime
 from urllib.parse import quote
@@ -10,6 +11,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+import directory
 from website import PLATFORMS, SOCIAL, clean_url, domain_in, host, inspect_site
 
 
@@ -22,6 +24,7 @@ class Prospect(BaseModel):
     country: str = Field(default="np", pattern="^[a-z]{2}$")
     choice: str = Field(default="", max_length=500)
     manual: bool = False
+    local: bool = False
 
 
 def normal(text):
@@ -176,13 +179,52 @@ async def empty():
 
 
 async def build(p, key):
+    if p.local:
+        # Never fall back to a metered provider, even when a server key exists.
+        try:
+            item = await asyncio.to_thread(directory.lookup, p)
+        except sqlite3.Error:
+            item = {
+                "issue": "Directory unavailable. Build the index or use guided checks."
+            }
+        if "choices" in item:
+            return item
+        if "issue" in item:
+            return await assess(p, None, [item["issue"]])
+        enriched = p.model_copy(
+            update={
+                "name": item["title"],
+                "area": p.area or item["area"],
+                "category": p.category or item["category"],
+                "website": p.website or item["website"],
+            }
+        )
+        report = await assess(enriched, None, [])
+        report.update(
+            {
+                "mode": "Local directory",
+                "directory": item["info"],
+                "osm": item["source_url"],
+                "address": item["address"],
+                "nearby": item["nearby_label"],
+                "phone": item["phone"],
+                "opening_hours": item["hours"],
+                "peers": item["peers"],
+                "social": list(dict.fromkeys(report["social"] + item["social"])),
+                "listing": "https://www.google.com/maps/search/?api=1&query="
+                + quote(report["brand"]),
+            }
+        )
+        if item["website"] and not p.website:
+            report["source"] = "OpenStreetMap · verify ownership"
+        return report
+    if not key or p.manual:
+        return await assess(p, None, [])
     async with httpx.AsyncClient(
         timeout=18, verify=ssl.create_default_context()
     ) as client:
         warnings = []
-        search = (
-            Search(client, key, p.country, warnings) if key and not p.manual else None
-        )
+        search = Search(client, key, p.country, warnings)
         return await assess(p, search, warnings)
 
 

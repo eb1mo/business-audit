@@ -6,3 +6,7 @@ __pycache__/
 .coverage
 *.log
 reports/
+
+data/
+*.osm.pbf
+*.sqlite*
