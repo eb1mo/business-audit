@@ -34,31 +34,60 @@ const modal = (title, body) => {
   $("modal").showModal();
 };
 $("close").onclick = () => $("modal").close();
+let directory,
+  provider = "guided";
+const attribution = () =>
+  link(
+    "https://www.openstreetmap.org/copyright",
+    "© OpenStreetMap contributors (ODbL)",
+  );
 function mode() {
-  const auto = Boolean((key || connected) && !$("manual").checked);
-  $("mode").textContent = auto ? "Automatic mode" : "Guided mode";
-  $("submit").textContent = auto ? "Run audit →" : "Start audit →";
-  $("hint").textContent = auto
-    ? "Uses SerpApi search credits. Add an area for businesses with multiple branches."
-    : "Add a website for a free homepage check, or enable automatic search in Search setup.";
+  const local = provider === "local",
+    auto = provider === "serp";
+  $("mode").textContent = local
+    ? "Local directory"
+    : auto
+      ? "SerpApi"
+      : "Guided mode";
+  $("submit").textContent = local || auto ? "Run audit →" : "Start audit →";
+  $("hint").innerHTML = local
+    ? `${Number(directory.count).toLocaleString()} places · ${esc(directory.country.toUpperCase())} · Built ${esc(directory.built)} · ${attribution()}<br>Search locally without credits. A listed website will be visited for the homepage check.`
+    : auto
+      ? "Uses SerpApi credits. Add an area for businesses with multiple branches."
+      : "Add a website for a homepage check or open Search setup for discovery options.";
 }
-$("manual").onchange = mode;
 fetch("/config")
   .then((r) => r.json())
   .then((d) => {
     connected = d.connected;
+    if (d.directory?.count) {
+      directory = d.directory;
+      provider = "local";
+      $("lookup").elements.country.value = directory.country;
+    }
     mode();
   })
   .catch(mode);
 $("mode").onclick = $("settings").onclick = () => {
   modal(
     "Search setup",
-    `<p>Guided audits are free and need no account. For automatic discovery, enter a ${link("https://serpapi.com/manage-api-key", "SerpApi key")}. A typical audit uses 5–7 searches. Check your ${link("https://serpapi.com/pricing", "free quota")}.</p>
-  <h3>${connected ? "A server key is configured." : key ? "A tab key is active." : "Enable automatic search"}</h3>
+    `<h3>Free modes</h3><p>${directory ? "Search the installed directory by name or use guided checks." : "To enable local discovery, run python build_directory.py --nepal on the server and refresh."}</p>
+  <div class="actions">${directory ? '<button class="primary" id="local">Use local directory</button>' : ""}<button id="disable">Use guided mode</button></div>
+  <details><summary>Optional SerpApi search</summary>
+  <p>A typical audit uses 5–7 searches. Check your ${link("https://serpapi.com/pricing", "quota")}.</p>
+  <h3>${connected ? "A server key is configured." : key ? "A tab key is active." : "Enable search"}</h3>
   <label>API key<input id="key" type="password" autocomplete="off" placeholder="Paste a key for this tab"></label>
   <p>Sent to this app’s server and SerpApi during audits. Reload to clear a tab key. Use only on a trusted instance.</p>
-  <div class="actions"><button class="primary" id="enable">Enable search</button><button id="disable">Use guided mode</button></div>`,
+  <div class="actions"><button class="primary" id="enable">Enable SerpApi</button></div></details>`,
   );
+  if (directory)
+    $("local").onclick = () => {
+      key = "";
+      $("key").value = "";
+      provider = "local";
+      mode();
+      $("modal").close();
+    };
   $("enable").onclick = () => {
     key = $("key").value.trim() || key;
     if (!connected && !key) {
@@ -66,14 +95,14 @@ $("mode").onclick = $("settings").onclick = () => {
       return;
     }
     $("key").value = "";
-    $("manual").checked = false;
+    provider = "serp";
     mode();
     $("modal").close();
   };
   $("disable").onclick = () => {
     key = "";
     $("key").value = "";
-    $("manual").checked = true;
+    provider = "guided";
     mode();
     $("modal").close();
   };
@@ -158,13 +187,16 @@ function home() {
 $("home").onclick = () => {
   home();
   $("lookup").reset();
+  if (directory && provider === "local")
+    $("lookup").elements.country.value = directory.country;
   mode();
 };
 $("lookup").onsubmit = (e) => {
   e.preventDefault();
   const p = Object.fromEntries(new FormData(e.target));
   p.country = p.country.toLowerCase();
-  p.manual = $("manual").checked;
+  p.local = provider === "local";
+  p.manual = provider !== "serp";
   run(p);
 };
 async function run(p) {
@@ -194,6 +226,9 @@ async function run(p) {
     if (data.choices) {
       $("status").innerHTML =
         "<h3>Which business did you mean?</h3>" +
+        (data.more
+          ? "<p>First 20 shown. Add an area or more of the name to narrow your search.</p>"
+          : "") +
         data.choices
           .map(
             (x, i) =>
@@ -208,7 +243,7 @@ async function run(p) {
             (b.onclick = () =>
               run({ ...p, choice: data.choices[b.dataset.choice].choice })),
         );
-      $("skip").onclick = () => run({ ...p, manual: true });
+      $("skip").onclick = () => run({ ...p, local: false, manual: true });
     } else show({ ...data, input: p });
   } catch (err) {
     if (!ctrl.signal.aborted) $("status").textContent = err.message;
@@ -271,9 +306,93 @@ $("demo").onclick = () =>
       usual: "45",
     },
   });
+// Observations are processed in this tab. Raw result lists are discarded.
+const surfaces = { Maps: "maps", "Local pack": "pack", Organic: "organic" };
+function positionFromList(list, target, organic) {
+  const key = (value) => {
+    if (!organic)
+      return value
+        .toLowerCase()
+        .normalize("NFC")
+        .replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+    try {
+      const url = new URL(
+        /^https?:\/\//i.test(value) ? value : "https://" + value,
+      );
+      return url.hostname.replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  };
+  const wanted = key(target);
+  const rows = list
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!wanted || !rows.length)
+    return "Enter a target website or name and one result per line.";
+  const hits = rows
+    .map((row, i) => (key(row) === wanted ? i + 1 : 0))
+    .filter(Boolean);
+  if (hits.length > 1)
+    return "Several matches. Check the branch and enter the position manually.";
+  return hits.length
+    ? hits[0]
+    : `No exact match in ${rows.length} entries. Check the spelling and branch.`;
+}
+function reviewDates(notes, stamp) {
+  if (!notes.dates) return null;
+  const dates = notes.dates.split(/[,\s]+/).filter(Boolean);
+  const today = stamp.slice(0, 10);
+  if (
+    !dates.length ||
+    dates.length > 10 ||
+    dates.some(
+      (d) =>
+        !/^\d{4}-\d\d-\d\d$/.test(d) ||
+        d > today ||
+        !Number.isFinite(Date.parse(d)) ||
+        new Date(d).toISOString().slice(0, 10) !== d,
+    )
+  )
+    return {
+      error: "Use up to ten valid YYYY-MM-DD dates on or before the audit.",
+    };
+  dates.sort().reverse();
+  const days = (a, b) => (Date.parse(a) - Date.parse(b)) / 86400000;
+  return {
+    complete: true,
+    days: days(today, dates[0]),
+    gap:
+      dates.length < 3
+        ? null
+        : Math.max(...dates.slice(1).map((d, i) => days(dates[i], d))),
+  };
+}
+function metrics(d) {
+  return Object.entries(d.ranks)
+    .map(([label, rank]) => {
+      const own = Number(d.notes[surfaces[label]]);
+      const manual = Number.isInteger(own) && own > 0;
+      const value = manual
+        ? "#" + own
+        : rank?.value
+          ? "#" + rank.value
+          : rank
+            ? "Unseen"
+            : "—";
+      const source = manual
+        ? "Your observation"
+        : rank
+          ? rank.depth + " checked"
+          : "Unknown";
+      return `<div>${esc(label)}<strong>${esc(value)}</strong><small>${esc(source)}</small></div>`;
+    })
+    .join("");
+}
 function pitch(d) {
   const n = d.notes,
-    r = d.reviews,
+    r = reviewDates(n, d.timestamp) || d.reviews,
     weak = Object.entries(d.web.checks || {})
       .filter(([, v]) => v === false)
       .map(([k]) => k);
@@ -344,6 +463,14 @@ function update() {
   const d = current,
     n = d.notes,
     [title, reason, draft] = pitch(d);
+  $("metrics").innerHTML = metrics(d);
+  const observed = reviewDates(n, d.timestamp);
+  if ($("cadence"))
+    $("cadence").textContent =
+      observed?.error ||
+      (observed
+        ? `Newest review was ${observed.days} days before the audit.${observed.gap == null ? "" : " Longest gap was " + observed.gap + " days."}`
+        : "");
   $("pitch").innerHTML =
     `<div class="eyebrow">Suggested next step</div><h2>${esc(title)}</h2><p>${esc(reason)}</p>${draft ? `<blockquote>${esc(draft)}</blockquote>` : ""}`;
   $("reactions").textContent =
@@ -371,6 +498,14 @@ function show(d) {
   <h1>${esc(d.name)}</h1><p>${esc([d.category, d.address || d.area, d.status].filter(Boolean).join(" · "))}</p>
   <div class="actions">${sample ? "" : '<button id="edit">Edit &amp; rerun</button>'}<button id="save" class="primary">Save audit</button><button id="download">Download report ↓</button><button id="print">Print / PDF</button></div>
   ${d.warnings.map((x) => `<p class="warn">${esc(x)}</p>`).join("")}
+  ${
+    d.osm
+      ? `<section class="card"><div class="eyebrow">Directory entry</div><h3>${link(d.osm, "Check the original listing")}</h3>
+  <p>${esc(d.nearby || "")} ${d.nearby ? "(approximate locality)" : ""}</p>
+  ${line("Address on file", d.address || "Unlisted") + line("Listed phone", d.phone || "Unlisted") + line("Opening hours", d.opening_hours || "Unlisted")}
+  <small>Index built ${esc(d.directory.built)} · ${attribution()}</small></section>`
+      : ""
+  }
   <section class="card" id="pitch" aria-live="polite"></section>
   <section class="card"><div class="eyebrow">01 / Customer experience</div><h2>Website</h2>
   ${sample ? "Illustrative website" : link(google(d.brand), "Search business name") + " · " + link(d.listing, "Open Maps")}
@@ -387,25 +522,30 @@ function show(d) {
   }
   ${w.missing ? `<p>${w.missing} of ${w.images} images lack an alt attribute.</p>` : ""}
   ${d.candidates.length ? "<h3>Other search results to verify</h3>" + links(d.candidates) : ""}
-  <h3>Peer inspiration</h3>
+  <h3>Peer inspiration</h3>${d.osm ? "<p>Same category, with listed websites. Nearby results appear first when location data is available.</p>" : ""}
   ${d.peers.map((x) => `<p>${link(x.url, x.name)}</p>`).join("")}
   ${sample ? "" : link(google((d.category || d.name) + " " + d.area + " official websites"), "Find similar businesses")}
   <h3>Your website check</h3><label>Verify the site, appearance and enquiry path<select data-note="design"><option value="">Unchecked</option>${["Good", "Needs work", "No website confirmed", "Wrong business"].map((v) => `<option ${n.design === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
   </section>
   <section class="card"><div class="eyebrow">02 / Discovery</div><h2>Local visibility</h2>
   <p>${d.query ? `“${esc(d.query)}” · ${esc(d.country.toUpperCase())} · English` : "Add a category and area using Edit & rerun to build the search."}</p>
-  <div class="metrics">${Object.entries(d.ranks)
-    .map(
-      ([k, v]) =>
-        `<div>${esc(k)}<strong>${v?.value ? "#" + v.value : v ? "Unseen" : "—"}</strong><small>${v ? v.depth + " checked" : "Unknown"}</small></div>`,
-    )
-    .join("")}</div>
-  <p>One search snapshot. Results vary by location and time. Unseen means no verified match in the results checked.</p>
+  <div class="metrics" id="metrics"></div>
+  <p>${d.osm ? "No Google search was run. Enter your observed positions below." : "One search snapshot."} Results vary by location and time. Unseen means no verified match in the results checked.</p>
   ${!sample && d.query ? link(google(d.query), "Google Search") + " · " + link(maps(d.query), "Maps search") : ""}
   <details><summary>Record your own positions</summary><div class="fields">${field("maps", "Maps", "number") + field("pack", "Local pack", "number") + field("organic", "Organic", "number") + field("address", "Verified street address")}</div></details>
+  ${
+    sample
+      ? ""
+      : `<details class="noprint"><summary>Calculate a position from a list</summary>
+  <p>Paste one business name per line in result order, excluding ads. For organic results, paste one website URL per line. Only the position is saved.</p>
+  <label>Results<select id="surface"><option>Maps</option><option>Local pack</option><option>Organic</option></select></label>
+  <label>Ordered list<textarea id="resultList" rows="4" maxlength="20000"></textarea></label>
+  <button id="calculate" class="outline">Find position</button><span role="status" id="listStatus"></span></details>`
+  }
   <h3>Google Business Profile</h3>
-  ${line("Listing phone", d.phone) + line("Hours returned", d.hours ? "Yes" : "Verify") + line("Photo returned", d.photo ? "Yes" : "Verify") + line("Rating", d.rating) + line("Total reviews", d.total)}
+  ${d.osm ? "<p>Check Google separately. Local directory details appear above.</p>" : line("Listing phone", d.phone) + line("Hours returned", d.hours ? "Yes" : "Verify") + line("Photo returned", d.photo ? "Yes" : "Verify") + line("Rating", d.rating) + line("Total reviews", d.total)}
   ${r.sample ? line("Newest dated review", `${r.latest || ""} · ${r.days} days before audit`) + line("Longest observed gap", r.gap != null ? r.gap + " days" : "Insufficient dates") + line("Dated reviews", r.dated + " of " + r.sample) + line("Replies seen", r.replies + " of " + r.sample) : "<p>Review timing unknown. Sort the listing by newest and check for gaps.</p>"}
+  ${!sample && !r.sample ? field("dates", "Latest review dates, separated by commas (YYYY-MM-DD)") + '<p id="cadence"></p>' : ""}
   ${field("profile", "Confirmed listing or review problem")}
   </section>
   <section class="card"><div class="eyebrow">03 / Engagement</div><h2>Social &amp; contacts</h2>
@@ -421,7 +561,12 @@ function show(d) {
       for (const k of ["name", "website", "category", "area", "country"])
         $("lookup").elements[k].value = d.input[k] || d[k] || "";
       $("lookup").elements.website.value = d.site || "";
-      $("manual").checked = d.input.manual;
+      provider =
+        d.input.local && directory
+          ? "local"
+          : !d.input.manual && (key || connected)
+            ? "serp"
+            : "guided";
       $("options").open = true;
       mode();
     };
@@ -433,6 +578,24 @@ function show(d) {
         update();
       }),
   );
+  if ($("calculate"))
+    $("calculate").onclick = () => {
+      const surface = surfaces[$("surface").value],
+        organic = surface === "organic";
+      const answer = positionFromList(
+        $("resultList").value,
+        organic ? d.site : d.name,
+        organic,
+      );
+      if (typeof answer === "number") {
+        const target = document.querySelector(`[data-note="${surface}"]`);
+        target.value = answer;
+        target.dispatchEvent(new Event("input"));
+        $("resultList").value = "";
+        $("listStatus").textContent =
+          `${$("surface").value} #${answer} recorded. Verify the branch.`;
+      } else $("listStatus").textContent = answer;
+    };
   $("save").onclick = () => {
     saved = [
       structuredClone(d),

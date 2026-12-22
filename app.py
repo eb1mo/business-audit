@@ -6,6 +6,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import directory
 from audit import Prospect, build
 from website import PLATFORMS, clean_url, domain_in
 
@@ -46,7 +47,10 @@ def checklist():
 
 @app.get("/config")
 def config():
-    return {"connected": bool(os.getenv("SERPAPI_KEY"))}
+    return {
+        "connected": bool(os.getenv("SERPAPI_KEY")),
+        "directory": directory.status(),
+    }
 
 
 @app.post("/audit")
